@@ -2,6 +2,7 @@
 using System.Net;
 using System.Net.Http;
 using System.Threading;
+using System.Threading.Tasks;
 using DiffPlex;
 using DiffPlex.DiffBuilder;
 using DiffPlex.DiffBuilder.Model;
@@ -24,10 +25,30 @@ namespace WebWatcher
             Console.WriteLine($"Started checking {url}");
 
             string previousWebResult = string.Empty;
+            using var httpClient = new HttpClient
+            {
+                Timeout = TimeSpan.FromSeconds(30)
+            };
 
             while (true)
             {
-                var nextWebResult = GetRequestedUrl(url, cssSelector);
+                string nextWebResult;
+                try
+                {
+                    nextWebResult = GetRequestedUrl(httpClient, url, cssSelector);
+                }
+                catch (HttpRequestException ex)
+                {
+                    Console.Error.WriteLine($"Request failed for {url}: {ex.Message} Retrying in {seconds} seconds.");
+                    Wait(seconds);
+                    continue;
+                }
+                catch (TaskCanceledException ex)
+                {
+                    Console.Error.WriteLine($"Request timed out for {url}: {ex.Message} Retrying in {seconds} seconds.");
+                    Wait(seconds);
+                    continue;
+                }
 
                 if (string.IsNullOrEmpty(previousWebResult))
                 {
@@ -42,9 +63,13 @@ namespace WebWatcher
                 var nextDoc = new HtmlDocument();
                 nextDoc.LoadHtml(nextWebResult);
 
-                var previousContent = previousDoc.DocumentNode.QuerySelector(cssSelector);
+                var previousContent = string.IsNullOrWhiteSpace(cssSelector)
+                    ? previousDoc.DocumentNode
+                    : previousDoc.DocumentNode.QuerySelector(cssSelector);
 
-                var nextContent = nextDoc.DocumentNode.QuerySelector(cssSelector);
+                var nextContent = string.IsNullOrWhiteSpace(cssSelector)
+                    ? nextDoc.DocumentNode
+                    : nextDoc.DocumentNode.QuerySelector(cssSelector);
 
                 if (nextWebResult != previousWebResult)
                 {
@@ -107,14 +132,12 @@ namespace WebWatcher
             }
         }
 
-        private static string GetRequestedUrl(string url, string cssSelector){
-            var httpClient = new HttpClient();
-
+        private static string GetRequestedUrl(HttpClient httpClient, string url, string cssSelector){
             Console.WriteLine($"Requesting {url} at {DateTime.Now} {(!string.IsNullOrEmpty(cssSelector) ? $"with css selector {cssSelector}" : string.Empty)}...");
 
-            return httpClient
-                                    .GetAsync(url).GetAwaiter().GetResult()
-                                    ?.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+            using var response = httpClient.GetAsync(url).GetAwaiter().GetResult();
+            response.EnsureSuccessStatusCode();
+            return response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
         }
 
         private static bool ShowDifferences(HtmlNode previousContent, HtmlNode nextContent)
