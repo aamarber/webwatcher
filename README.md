@@ -1,6 +1,8 @@
 # webwatcher
 A command line application to watch periodically a website to check if it has changed. If changed, it will beep for a while and show through console the differences in the HTML.
 
+Requires the .NET 11 runtime.
+
 ## Launch instrutions
 To launch it, run:
 dotnet webwatcher.dll.
